@@ -253,6 +253,9 @@ def humanize_auto_fix(text: str) -> str:
     # cover letter and many resume bullets; the check used to only FLAG them, so they
     # shipped and were hand-removed every time. Collapse any spacing around an em dash
     # (U+2014) or en dash (U+2013) into a comma so it can never reach a PDF.
+    # A dash between two numbers is a range, not a pause: LaTeX '--' (an en dash, the same
+    # form the date ranges use), never a comma ("3–5x" had become "3, 5x"; fixed 2026-11-26).
+    text = re.sub(r'(?<=\d)\s*[—–]\s*(?=\d)', '--', text)
     text = re.sub(r'\s*[—–]\s*', ', ', text)
     # Collapse an accidental ", ," and space-before-comma from the above.
     text = re.sub(r',\s*,', ',', text)
@@ -263,10 +266,15 @@ def humanize_auto_fix(text: str) -> str:
     # phrases, but the cover LLM keeps re-adding them (the original case was an
     # immigration-status claim the candidate must never make), so the sentence goes
     # here and never trips the gate or ships.
+    # A decimal point or a common abbreviation is not a sentence end: "With 2.5 years ...
+    # <phrase>." used to lose only its tail and leave "With 2.5" behind (fixed 2026-11-26).
+    # shortcut: the abbreviation list is closed, so an unlisted one ("approx.", "Prof.") inside a stripped sentence still splits it. upgrade: add the abbreviation here if a letter ever ships with a fragment left by this strip.
+    _in_sentence = r'(?:[^.!?]|\.(?=\d)|\b(?:e\.g|i\.e|m\.sc|b\.sc|etc|vs|dr|mr|ms)\.)'
     for _pat in _P.auto_strip_sentences:
         _p = "(?:" + _pat.pattern + ")"
-        text = re.sub(r'(?<![.!?])\s*[^.!?]*' + _p + r'[^.!?]*[.!?]', '', text, flags=re.IGNORECASE)
-        text = re.sub(_p + r'[^.!?]*[.!?]', '', text, flags=re.IGNORECASE)
+        text = re.sub(r'(?<![.!?])\s*' + _in_sentence + r'*?' + _p + _in_sentence + r'*[.!?]',
+                      '', text, flags=re.IGNORECASE)
+        text = re.sub(_p + _in_sentence + r'*[.!?]', '', text, flags=re.IGNORECASE)
 
     # Production-framing auto-fix: the LLM re-injects "production" framing on a
     # personal-project RAG bullet or cover paragraph on nearly every generation, and
