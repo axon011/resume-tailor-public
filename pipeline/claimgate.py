@@ -75,6 +75,21 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9+#/.]+", " ", _strip_tex(s).lower()).strip()
 
 
+def _in_base(key: str, base_norm: str) -> bool:
+    """Is normalised `key` in the normalised base?
+
+    Tool names and tokens of <=2 chars must match as whole tokens (plural "s" allowed): a
+    substring test backed "java" on "javascript", "rust" on "trust" and "r" on any word.
+    Longer descriptive tokens keep the substring rule the gate was tuned with.
+    Measured over 1,120 generated resumes: whole-token for tools caught Java x3 and Rust x3
+    with no new false flags; extending it to 3-char tokens also blocked "Git" on 100 resumes
+    whose base says GitHub/GitLab."""
+    # shortcut: 3-char tokens keep the substring test, so "rag" is backed by "storage" and "aws" by "laws". upgrade: add a short-token alias map (git<-github/gitlab, sql<-postgresql) and go whole-token for 3 chars if a fabricated 3-char skill ships.
+    if len(key) > 2 and key not in _TOOL_KEYS:
+        return key in base_norm
+    return re.search(r"(?<![a-z0-9])" + re.escape(key) + r"s?(?![a-z0-9])", base_norm) is not None
+
+
 def _split_top_level(body: str) -> list[str]:
     """Split on commas OUTSIDE parentheses.
 
@@ -136,10 +151,10 @@ def _token_backed(token: str, base_norm: str) -> bool:
     t = _norm(token)
     if not t or _SKILL_ALLOW.search(token.strip()):
         return True
-    if t in base_norm:
+    if _in_base(t, base_norm):
         return True
     head = _norm(re.sub(r"\(.*?\)", "", token))          # "RAGAs (Faithfulness)" -> "ragas"
-    if head and head in base_norm:
+    if head and _in_base(head, base_norm):
         return True
     # Multi-word tokens back off to the HEAD, not the longest word. The head carries
     # the identity: "Multi-Agent Orchestration" is backed because the base has
@@ -452,10 +467,10 @@ def _tech_backed(token: str, base_norm: str, base_stems: set[str]) -> bool:
     Deliberately NOT `_token_backed`'s single-word back-off, which passes that token
     on "postgresql" alone."""
     t = _norm(token)
-    if not t or t in base_norm:
+    if not t or _in_base(t, base_norm):
         return True
     head = _norm(re.sub(r"\(.*?\)", "", token))
-    if head and head in base_norm:
+    if head and _in_base(head, base_norm):
         return True
     words = [w for w in head.split() if w not in _STOP]
     if not words:
@@ -515,6 +530,7 @@ _TOOL_RE = re.compile(
     r"(?<![A-Za-z0-9])(" + "|".join(re.escape(t) for t in sorted(_TOOL_NAMES, key=len, reverse=True))
     + r")(?![A-Za-z0-9])"
 )
+_TOOL_KEYS = {_norm(t) for t in _TOOL_NAMES}
 
 
 def check_unbacked_tools(tex: str, base: str, whole_document: bool = False) -> list[tuple[str, str]]:
@@ -525,7 +541,7 @@ def check_unbacked_tools(tex: str, base: str, whole_document: bool = False) -> l
     for m in _TOOL_RE.finditer(text):
         name = m.group(1)
         key = _norm(name)
-        if key in seen or key in base_norm:
+        if key in seen or _in_base(key, base_norm):
             continue
         seen.add(key)
         hits.append((

@@ -57,10 +57,11 @@ def validate(original: dict, tailored: dict) -> list[str]:
         if term_lower not in original_full_text and term_lower not in original_full_normalized:
             # For multi-word terms, check if all individual words exist
             words = term_lower.split()
-            if len(words) > 1 and all(_word_in_text(w, original_full_normalized) for w in words):
+            stems = [_is_plain_word(w) for w in term.split()]
+            if len(words) > 1 and all(_word_in_text(w, original_full_normalized, s) for w, s in zip(words, stems)):
                 continue  # compound of existing terms, not fabrication
             # Single word: check with stem matching (e.g. "develops" matches "develop")
-            if len(words) == 1 and _word_in_text(term_lower, original_full_normalized):
+            if len(words) == 1 and _word_in_text(term_lower, original_full_normalized, stems[0]):
                 continue
             warnings.append(f"New term in summary: '{term}'")
 
@@ -128,13 +129,21 @@ def validate(original: dict, tailored: dict) -> list[str]:
     return warnings
 
 
-def _word_in_text(word: str, text: str) -> bool:
-    """Check if a word exists in text, with basic stem matching."""
+def _is_plain_word(original: str) -> bool:
+    """English-word shaped ("Develops"), not tool-shaped ("TensorRT", "PyTorch", "GPT4")."""
+    return not re.search(r"[A-Z0-9]", original[1:])
+
+
+def _word_in_text(word: str, text: str, allow_stem: bool = True) -> bool:
+    """Check if a word exists in text, with basic stem matching for plain words only."""
     if word in text:
         return True
     # Try without trailing 's' (plural)
     if word.endswith("s") and word[:-1] in text:
         return True
+    # Tool names never stem-match: a shared 5-char prefix backed "TensorRT" on "TensorFlow".
+    if not allow_stem:
+        return False
     # Try stem: match if the first 5+ chars of the word appear as a word prefix in text
     stem = word[:min(len(word), 5)]
     if len(stem) >= 4 and re.search(rf"\b{re.escape(stem)}", text):

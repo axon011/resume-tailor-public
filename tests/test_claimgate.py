@@ -296,3 +296,40 @@ def test_layout_commands_are_not_numbers():
     with pytest.raises(ClaimError, match="'47'"):   # and the strip must not hide a real invented number
         check_claims("\\needspace{6\\baselineskip}\n" + BASE.replace("Led the containerization workstream",
                      "Led the containerization workstream across 47 services", 1), BASE, "resume")
+
+
+# ── whole-token backing (2026-11-26) ─────────────────────────────────────────
+# A substring test against the base backed "Java" on "JavaScript", "Rust" on "trust" and
+# a one-letter skill on any word containing that letter. Tool names and tokens of <=2 chars
+# must match as whole tokens; longer descriptive tokens keep the tuned substring rule.
+
+def test_tool_not_backed_by_a_longer_word():
+    base = BASE + "\n" + r"\item Built a JavaScript dashboard with a trust score."
+    tex = r"\item Built backend services in Java and Rust."
+    names = {why.split("'")[1] for why, _ in check_unbacked_tools(tex, base, whole_document=True)}
+    assert names == {"Java", "Rust"}
+
+
+def test_tool_named_whole_in_base_stays_backed():
+    tex = r"\item Shipped FastAPI services on Kubernetes with PostgreSQL."
+    assert check_unbacked_tools(tex, BASE, whole_document=True) == []
+
+
+def test_short_skill_not_backed_by_a_letter_inside_a_word():
+    tex = BASE + "\n" + r"\skillcat{Stats}{R, C}"
+    flagged = {ev for _, ev in check_unbacked_skills(tex, BASE)}
+    assert {"R", "C"} <= flagged
+
+
+def test_short_skill_backed_whole_or_plural():
+    base = BASE + "\nShipped LLMs to customers with GitHub Actions on PostgreSQL."
+    tex = base + "\n" + r"\skillcat{Extra}{Go, LLM, MCP, Git, SQL}"
+    assert check_unbacked_skills(tex, base) == []      # Git/SQL backed by GitHub/PostgreSQL
+
+
+def test_tech_stack_tool_not_backed_by_a_longer_word():
+    base = r"\projecttitle{Dashboard}{JavaScript, FastAPI}"
+    tex = r"\projecttitle{Dashboard}{Java, FastAPI}"
+    hits = check_unbacked_tech_stack(tex, base)
+    assert any("'Java'" in why for why, _ in hits)
+    assert not any("'FastAPI'" in why for why, _ in hits)
